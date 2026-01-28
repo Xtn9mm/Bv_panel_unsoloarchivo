@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Configurador de Panel 30x14</title>
+    <!-- Tailwind CSS para Estilos -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- React y Lucide via ESM -->
+    <script type="importmap">
+{
+  "imports": {
+    "react": "https://esm.sh/react@19.0.0",
+    "react-dom": "https://esm.sh/react-dom@19.0.0",
+    "react-dom/client": "https://esm.sh/react-dom@19.0.0/client",
+    "lucide-react": "https://esm.sh/lucide-react@0.460.0",
+    "react/": "https://esm.sh/react@^19.2.4/",
+    "react-dom/": "https://esm.sh/react-dom@^19.2.4/"
+  }
+}
+</script>
+    <style>
+        body {
+            background-color: #f1f5f9;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        .no-select {
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        /* Estilo para el scrollbar de la tabla */
+        ::-webkit-scrollbar {
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #e2e8f0;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="module">
+        import React, { useState, useRef, useEffect } from 'react';
+        import ReactDOM from 'react-dom/client';
+        import { Plus, Trash2, RotateCw, LayoutGrid } from 'lucide-react';
+
+        // --- CONFIGURACIÓN Y CONSTANTES ---
+        const GRID = { cols: 30, rows: 14 };
+        const SHEET_DIMENSIONS = {
+            A4: { w: 4, h: 5 },
+            A3: { w: 7, h: 5 }
+        };
+        const COLORS = {
+            A4: 'bg-blue-500 hover:bg-blue-600',
+            A3: 'bg-red-500 hover:bg-red-600',
+            A4_BORDER: 'border-blue-700',
+            A3_BORDER: 'border-red-700',
+        };
+
+        // --- COMPONENTE: HOJA INDIVIDUAL ---
+        const SheetItem = ({ sheet, cellSize, onUpdate, onRotate, onDelete }) => {
+            const [isDragging, setIsDragging] = useState(false);
+            const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
+            const [currentPos, setCurrentPos] = useState({ x: sheet.x * cellSize, y: sheet.y * cellSize });
+            
+            useEffect(() => {
+                if (!isDragging) {
+                    setCurrentPos({ x: sheet.x * cellSize, y: sheet.y * cellSize });
+                }
+            }, [sheet.x, sheet.y, cellSize, isDragging]);
+
+            const handlePointerDown = (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setIsDragging(true);
+                const rect = e.currentTarget.getBoundingClientRect();
+                setDragOffset({ x: e.clientX - rect.left, y: e.clientY - rect.top });
+                e.currentTarget.setPointerCapture(e.pointerId);
+            };
+
+            const handlePointerMove = (e) => {
+                if (!isDragging) return;
+                const parentRect = e.currentTarget.parentElement.getBoundingClientRect();
+                setCurrentPos({
+                    x: e.clientX - parentRect.left - dragOffset.x,
+                    y: e.clientY - parentRect.top - dragOffset.y
+                });
+            };
+
+            const handlePointerUp = (e) => {
+                if (!isDragging) return;
+                setIsDragging(false);
+                e.currentTarget.releasePointerCapture(e.pointerId);
+                onUpdate(sheet.id, Math.round(currentPos.x / cellSize), Math.round(currentPos.y / cellSize));
+            };
+
+            const baseColor = sheet.type === 'A4' ? COLORS.A4 : COLORS.A3;
+            const borderColor = sheet.type === 'A4' ? COLORS.A4_BORDER : COLORS.A3_BORDER;
+
+            return (
+                <div
+                    onPointerDown={handlePointerDown}
+                    onPointerMove={handlePointerMove}
+                    onPointerUp={handlePointerUp}
+                    onDoubleClick={() => onRotate(sheet.id)}
+                    className={`absolute flex flex-col items-center justify-center shadow-lg rounded-lg cursor-grab active:cursor-grabbing active:z-50 transition-transform duration-75 no-select group ${baseColor} border-2 ${borderColor}`}
+                    style={{
+                        left: currentPos.x,
+                        top: currentPos.y,
+                        width: sheet.w * cellSize,
+                        height: sheet.h * cellSize,
+                        zIndex: isDragging ? 50 : 10,
+                        opacity: isDragging ? 0.9 : 1,
+                    }}
+                >
+                    <span className="text-xl font-bold text-white drop-shadow-md">{sheet.type}</span>
+                    <span className="text-[10px] text-white opacity-80 font-medium">
+                        {sheet.isRotated ? `${sheet.h}x${sheet.w}` : `${sheet.w}x${sheet.h}`} pts
+                    </span>
+
+                    <button
+                        onClick={(e) => { e.stopPropagation(); onDelete(sheet.id); }}
+                        className="absolute -top-2 -right-2 bg-white text-red-500 rounded-full p-1 shadow-md opacity-0 group-hover:opacity-100 transition-opacity"
+                    >
+                        <Trash2 size={14} />
+                    </button>
+                    <div className="absolute bottom-1 right-1 opacity-20 group-hover:opacity-100">
+                        <RotateCw size={10} color="white" />
+                    </div>
+                </div>
+            );
+        };
+
+        // --- APLICACIÓN PRINCIPAL ---
+        function App() {
+            const [sheets, setSheets] = useState([]);
+            const [containerWidth, setContainerWidth] = useState(0);
+            const containerRef = useRef(null);
+
+            useEffect(() => {
+                const updateSize = () => containerRef.current && setContainerWidth(containerRef.current.offsetWidth);
+                updateSize();
+                window.addEventListener('resize', updateSize);
+                return () => window.removeEventListener('resize', updateSize);
+            }, []);
+
+            const cellSize = containerWidth / GRID.cols;
+            const containerHeight = cellSize * GRID.rows;
+
+            const addSheet = (type) => {
+                const dims = SHEET_DIMENSIONS[type];
+                const newSheet = {
+                    id: crypto.randomUUID(),
+                    type,
+                    x: 0, y: 0,
+                    w: dims.w, h: dims.h,
+                    isRotated: false
+                };
+                setSheets([...sheets, newSheet]);
+            };
+
+            const updatePos = (id, nx, ny) => {
+                setSheets(prev => prev.map(s => s.id === id ? {
+                    ...s,
+                    x: Math.max(0, Math.min(nx, GRID.cols - s.w)),
+                    y: Math.max(0, Math.min(ny, GRID.rows - s.h))
+                } : s));
+            };
+
+            const rotate = (id) => {
+                setSheets(prev => prev.map(s => {
+                    if (s.id !== id) return s;
+                    const nw = s.h, nh = s.w;
+                    return { ...s, w: nw, h: nh, isRotated: !s.isRotated,
+                        x: Math.min(s.x, GRID.cols - nw),
+                        y: Math.min(s.y, GRID.rows - nh)
+                    };
+                }));
+            };
+
+            const totalSlots = GRID.cols * GRID.rows;
+            const usedSlots = sheets.reduce((acc, s) => acc + (s.w * s.h), 0);
+            const percent = Math.round((usedSlots / totalSlots) * 100);
+
+            return (
+                <div className="min-h-screen flex flex-col items-center py-8 px-4">
+                    <div className="text-center mb-8">
+                        <h1 className="text-3xl font-bold text-slate-800 tracking-tight">Configurador de Panel 30x14</h1>
+                        <p className="text-slate-500 mt-1">Organiza tus hojas A4 y A3 visualmente</p>
+                    </div>
+
+                    <div className="w-full max-w-6xl bg-white p-4 rounded-2xl shadow-sm border border-slate-200 mb-6 flex flex-wrap gap-3 justify-center items-center">
+                        <button onClick={() => addSheet('A4')} className="bg-blue-600 text-white px-5 py-2.5 rounded-xl font-bold flex items-center gap-2 hover:bg-blue-700 transition-colors shadow-sm">
+                            <Plus size={18} /> A4 (4x5)
+                        </button>
+                        <button onClick={() => addSheet('A3')} className="bg-red-600 text-white px-5 py-2.5 rounded-xl font-bold flex items-center gap-2 hover:bg-red-700 transition-colors shadow-sm">
+                            <Plus size={18} /> A3 (7x5)
+                        </button>
+                        <div className="h-8 w-px bg-slate-200 mx-2 hidden sm:block"></div>
+                        <button onClick={() => setSheets([])} className="text-slate-500 hover:text-red-600 font-medium px-4 py-2 flex items-center gap-2">
+                            <Trash2 size={18} /> Limpiar
+                        </button>
+                    </div>
+
+                    <div className="w-full max-w-6xl overflow-x-auto rounded-2xl bg-white shadow-xl border-4 border-white">
+                        <div className="min-w-[1000px] relative p-1">
+                            <div ref={containerRef} className="relative bg-slate-50 rounded-lg overflow-hidden border border-slate-200" style={{ height: containerHeight || 400 }}>
+                                {/* Puntos del Panel */}
+                                <div className="absolute inset-0 grid" style={{ gridTemplateColumns: `repeat(${GRID.cols}, 1fr)`, gridTemplateRows: `repeat(${GRID.rows}, 1fr)` }}>
+                                    {Array.from({ length: GRID.cols * GRID.rows }).map((_, i) => (
+                                        <div key={i} className="flex items-center justify-center">
+                                            <div className="w-1 h-1 bg-slate-300 rounded-full" />
+                                        </div>
+                                    ))}
+                                </div>
+                                {/* Hojas */}
+                                {containerWidth > 0 && sheets.map(s => (
+                                    <SheetItem key={s.id} sheet={s} cellSize={cellSize} onUpdate={updatePos} onRotate={rotate} onDelete={(id) => setSheets(prev => prev.filter(x => x.id !== id))} />
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="w-full max-w-6xl mt-8 grid grid-cols-1 md:grid-cols-3 gap-6">
+                        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
+                            <span className="text-slate-400 text-xs font-bold uppercase tracking-wider">Capacidad Utilizada</span>
+                            <div className="mt-2 flex items-end gap-2">
+                                <span className="text-4xl font-black text-slate-800">{percent}%</span>
+                                <div className="flex-grow h-2 bg-slate-100 rounded-full mb-2 overflow-hidden">
+                                    <div className="h-full bg-blue-500 transition-all duration-500" style={{ width: `${percent}%` }} />
+                                </div>
+                            </div>
+                        </div>
+                        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
+                            <span className="text-slate-400 text-xs font-bold uppercase tracking-wider">Recuento de Hojas</span>
+                            <div className="mt-2 flex gap-4">
+                                <div><span className="text-2xl font-bold text-blue-600">{sheets.filter(s => s.type === 'A4').length}</span> <span className="text-slate-500">A4</span></div>
+                                <div><span className="text-2xl font-bold text-red-600">{sheets.filter(s => s.type === 'A3').length}</span> <span className="text-slate-500">A3</span></div>
+                            </div>
+                        </div>
+                        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex items-center gap-4">
+                            <div className="p-3 bg-amber-50 text-amber-600 rounded-xl"><RotateCw size={24} /></div>
+                            <p className="text-sm text-slate-600 font-medium">Haz <b>doble clic</b> sobre cualquier hoja para rotarla.</p>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
